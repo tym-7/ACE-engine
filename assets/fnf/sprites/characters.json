@@ -1,0 +1,12 @@
+{
+  "bf": {
+    "color": "color",
+    "scale": 1,
+    "pages": ["bf"],
+    "icons": {
+      "neutral": "path.src",
+      "losing": "path.src",
+      "special": "path.src"
+    }
+  }
+}
