@@ -1509,7 +1509,26 @@ function playCutscene(src, finished) {
     };
 }
 
-// i wrote this on google docs im sorry this is so flat
+// this (setAudio) might be a little flawed bc this stops working the second its like bf-christmas as player im going to make
+let songCharacters = null;
+
+function replaceNames() {
+    let p1 = songData.player;
+    let p2 = songData.player2;
+    let o1 = songData.opponent;
+    let o2 = songData.opponent;
+    let s = songData.speaker;
+    if (songData.player === "pico-nervous") {
+        p1 = "pico";
+    }
+    songCharacters = {
+        player: p1,
+        player2: p2,
+        opponent: o1,
+        opponent2: o2,
+        speaker: s
+    };
+}    // find and replace ${songData.player} stuff that need it, prob not anim stuff tho
 
 function setAudio () {
 instId = null;
@@ -2258,6 +2277,7 @@ function spawnCombo(combo) {
 // contain pages of spritesheets, character scale, idk what else is that it colored hp
 // i think a good idea would also be "group" to combine stuff like "bf" "bf-christmas" "bf-holding-gf" idk what theyre actually called, for stuff like death anim
 // or pause and game over src but also i could just repeat them over in them
+// nah im creating a function for that
 
 let hpbar = null;
 let plaBar = null;
