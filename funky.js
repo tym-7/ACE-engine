@@ -1450,8 +1450,8 @@ async function startSong(song, difficulty) {
 }
     async function part2Start() {
         kap.get("changeBPM").forEach(sprite => {
-            sprite.play("idle");
-        });
+            sprite.play("idle"); // i cant remember why but i have a reminder to make a "animated" tag instead and replace changeBPM with animated
+        }); // like wouldnt all animated things have changeBPM?
         changeBPM(baseBpm);
         renderReceptors();
         if (mobileControls) {
