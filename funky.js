@@ -3,18 +3,18 @@ import kaplay from "https://unpkg.com/kaplay@4000.0.0-alpha.27.1/dist/kaplay.mjs
 const kap = kaplay({
     canvas: document.getElementById("screen"),
     width: 1595,
-    height: 1099,
-    loadingScreen: false
+    height: 1099
 });
 
 let assets = [];
+let loaded = 0;
 
 // PUT YOUR ASSETS IN THE ASSET JSON DONT BE STUPID LIKE ME
-// IM BEING SERIOUS IF YOUR GAME CRASHES ITS PROBABLY CUZ ITS NOT THERE - note to future selves
+// IM BEING SERIOUS IF YOUR GAME CRASHES ITS PROBABLY CUZ ITS NOT THERE - note to future selves. if there is error "missing asset" and it matches with what you put inside, it's probably because it's not in assets.json
 // MIDSCROLL ALSO EXISTS adjust some code if needed omg i forgot aaaa
 
 // to do:
-//  ui button stuff for vn part, changing keybinds
+//  ui button stuff for vn part, menu music things, freeplay ui
 // does freeplay need to block item gaining flag stuff anymore if saves load what is read from the loaded saves itself? look into it
 
 async function addAssets() {
@@ -28,13 +28,23 @@ async function addAssets() {
         if (a.type === "sound") return kap.loadSound(a.name, a.src);
         if (a.type === "shader") return kap.loadShaderURL(a.name, null, a.src);
         if (a.type === "sheet") return kap.loadSpriteAtlas(a.src, a.data);
-    })
-  );
+        loaded++; // fix this later bc return makes this doesnt happen
+        })
+    );
+        // freeplayData = await getFreeplay(); this crashes my game rn also do i even need this rn
 }
+let start = true;
 
     kap.onLoading((progress) => {
+        if (!start) return;
+        let number = null;
+        if (assets.length === 0) {
+            number = "??";
+        } else {
+            number = assets.length;
+        }
     kap.drawText({
-        text: `LOADING... [${Math.floor(progress * assets.length)} / ${assets.length}]`,
+        text: `LOADING... [${loaded} / ${number}]`,
         font: "monospace",
         size: 50,
         pos: kap.center(),
@@ -47,10 +57,6 @@ kap.load(addAssets());
 kap.setBackground(0,0,0);
 
 kap.loadFont("Doiscallme", "fonts/docallismeonstreet.otf");
-
-window.onerror = (msg, src, line) => {
-    alert(`Error: ${msg}\nLine: ${line}`);
-};
 
 let version = "0.0.0";
 
@@ -79,6 +85,10 @@ async function addRandomData() {
         //const stickersResponse = await fetch('data/stickers.json');
         //const sitckersData = await stickersResponse.json();
         //stickers = stickersData;
+
+        //const mmr = await fetch('data/menu.json');
+        //const mmdata = await mmr.json();
+        //menuMusic = mmdata;
 }
 
 addRandomData();
@@ -87,11 +97,11 @@ let charData = {};
 let charBlip = {};
 
 async function addCharacterData() {
-    //const r = await fetch('assets/fnf/sprites/characters.json');
-    //const rdata = await r.json();
+    const r = await fetch('assets/fnf/sprites/characters.json');
+    const rdata = await r.json();
     const bl = await fetch('assets/vn/sfx/blips/data.json');
     const bldata = await bl.json();
-    //charData = rdata;
+    charData = rdata;
     charBlip = bldata;
 }
 
@@ -116,15 +126,6 @@ addCharacterData();
 
 // i made "i" as a global variable so idk if "i" can be used anymore in a "for" loop, use index for the meanwhile 
 
-let info = {
-    p: { h: 25, d: 8, z: 5 },
-    mm: { h: 100, d: 10, z: 0 },
-    dd: { h: 140, d: 16, z: 0 },
-    ld: { h: 225, d: 20, z: 0 },
-    d: { h: 40, d: 4, z: 5 },
-    n: { h: 30, d: 3, z: 5 },
-    h: { h: 32, d: 5, z: 0 }
-};
 let states = {
     fd: null,
     ff: null
@@ -167,6 +168,10 @@ function getNoteSpeed() {
 
 function getOverlay() {
     return settings.overlay / 10;
+}
+
+let menuMusic = [];
+function handleMenuMusic() {
 }
 
 // save stuff idk
@@ -332,6 +337,176 @@ function loadSettings() {
 // 
 //
 //
+
+async function getFreeplay() {
+    const vn = await fetch('assets/vn/metadata.json');
+    const vndata = await vn.json();
+    const fnf = await fetch('assets/fnf/data/metadata.json');
+    const fnfdata = await fnf.json();
+    const list = fnfdata;
+    const songs = [];
+    for (let index = 0; index < list.length; index++) {
+        let song = list[index];
+        for (let index1 = 0; index1 < song.difficulty.length; index1++) {
+            let difficulty = song.difficulty[index1];
+            const c = await fetch(`assets/fnf/data/${song.id}/chart-${difficulty}.json`);
+            const data = await c.json();
+            songs.push({
+                id: song.id,
+                mix: null,
+                diff: difficulty,
+                data: getSong(data)
+            });
+        }
+        if (song.mix.length === 0) continue;
+        for (let index2 = 0; index2 < song.mix.length; index2++) {
+            let mix = song.mix[index2];
+            const c = await fetch(`assets/fnf/data/${song.id}/chart-${mix}-hard.json`);
+            const data = await c.json();
+            songs.push({
+                id: song.id,
+                mix: mix,
+                diff: `${mix}-hard`,
+                data: getSong(data)
+            });
+        }
+    }
+    // grab all the charts chart-{difficulty}.json chart-{mix}-{difficulty}.json
+    return { vndata, songs };
+}
+
+let freeplayGraphic = null;
+let freeplayData = null;
+let freeplayBg = null;
+let fIndex = 0;
+let fmax = 10; // for a regular mod this would be 4: easy norm hard erect nightmare
+let ftab = 0; // for a regular mod this would be removed. 0 hard 1 erect 2 nightmare 3 = bf mixes hard only
+let fitem = 0;
+let fmaxitem = null;
+let moreItems = null;
+
+async function renderFreeplay(week, tab) {
+    kap.destroyAll("freeplayItem");
+    const songDiff = ["hard", "erect", "nightmare", "bf-hard"];
+    if (!freeplayData) {
+        freeplayData = await getFreeplay();
+    }
+    const graphic = getAsset(`assets/freeplay/${week}.png`);
+    if (!freeplayGraphic) {
+        freeplayGraphic = kap.add([
+            kap.sprite(graphic),
+            kap.pos(0,0),
+            kap.z(10),
+            kap.fixed(),
+        ]);
+    } else {
+        freeplayGraphic.use(kap.sprite(graphic));
+    }
+    const bg = getAsset(`assets/freeplay/bg-${week}.png`);
+    if (!freeplayBg) {
+        freeplayBg = kap.add([
+            kap.sprite(bg),
+            kap.pos(0,0),
+            kap.z(5),
+            kap.fixed(),
+        ]);
+    } else {
+        freeplayBg.use(kap.sprite(bg));
+    }
+    let items = [];
+    if (week < fmax) {
+        for (let index = 0; index < freeplayData.vndata.length; index++) {
+            let scene = freeplayData.vndata[index];
+            if (scene.week === week) {
+                items.push({
+                    id: scene.id,
+                    name: scene.name,
+                    week: scene.week,
+                    preview: scene.previewSrc
+                });
+            }
+        }
+    }
+    if (week === fmax) {
+        for (let index = 0; index < freeplayData.songs.length; index++) {
+            let song = freeplayData.songs[index];
+            if (song.diff === songDiff[tab]) {
+                items.push({
+                    mix: song.mix,
+                    diff: song.diff,
+                    id: song.data.id,
+                    name: song.data.name,
+                    week: song.data.week,
+                    difficulty: song.data.difficulty,
+                    bpm: song.data.bpm,
+                    composer: song.data.composer,
+                    charter: song.data.charter
+                });
+            }
+        }         
+    }
+    moreItems = items;
+    fmaxitem = items.length - 1;
+    if (fitem > fmaxitem) {
+        fitem = fmaxitem;
+    }
+    if (fitem < 0) {
+        fitem = fmaxitem;
+    }
+    // next do rendering
+}
+
+function navFreeplay(direction) {
+    if (!inFreeplay) return;
+    if (direction === "left") {
+        fIndex--;
+        ftab = 0; // idk if i should reset it to hard if u leave
+        fitem = 0;
+        if (fIndex < 0) {
+            fIndex = fmax;
+        }
+    }
+    if (direction === "right") {
+        fIndex++;
+        ftab = 0;
+        fitem = 0;
+        if (fIndex > fmax) {
+            fIndex = 0;
+        }
+    }
+    if (direction === "up") {
+        fitem--;
+    }
+    if (direction === "down") {
+        fitem++;
+    }
+    if (direction === "tab") {
+        ftab++;
+        if (ftab > 3) {
+            ftab = 0;
+        }
+    }
+    if (direction === "enter") {
+        if (fIndex === fmax) {
+            let selected = moreItems[fitem];
+            startSong(selected.id, selected.diff, selected.mix); // diff = easy/normal/hard difficulty is the number
+            return;
+        }
+        if (fIndex < fmax) {
+            let selected = moreItems[fitem];
+            let newpath = null;
+            if (selected.week === 0) {
+                newpath = `additional/${selected.id}`;
+            }
+            if (selected.week > 0) {
+                newpath = `week${selected.week}/${selected.id}`;
+            }
+            loadDialogue(newpath);
+            return;
+        }
+    }
+    renderFreeplay(fIndex, ftab);
+}
 
 let inDialogue = false;
 let inFreeplay = false;
@@ -539,7 +714,7 @@ function colorText(letter, next, span) {
     return false;
 }
 function replaceText(text) {
-    text = text.replaceAll("{variable}", variable);
+    //text = text.replaceAll("{variable}", variable); this crashed my code keep as comment for now
     return text;
 }
 
@@ -778,6 +953,12 @@ function handleTrigger(event) {
     if (event.type === "removeItem") {
         removeItem(event.value, event.amount);
     }
+    if (event.type === "song") {
+        startSong(event.value, event.difficulty); // set to hard in the data
+    }
+    if (event.type === "pnc") {
+        // do point and click things
+    }
     //
 }
 
@@ -913,6 +1094,8 @@ function renderVNSprite() {
             kap.pos(200,740),
             kap.anchor("botleft"),
             kap.z(1),
+            kap.fixed(),
+            "VN",
             ]);
     } else {
             VNSprite.use(kap.sprite(sprite));
@@ -980,6 +1163,7 @@ function renderVNBg() {
         kap.pos(0, 0),
         kap.z(0.5),
         kap.opacity(opacity),
+        "VN",
     ]);
         if (currentLine.transition === "fadeIn") {
         VNBg.fadeIn(1);
@@ -1022,6 +1206,7 @@ function renderVNUI() {
     kap.anchor("bot"),
     kap.fixed(),
     kap.z(2.5),
+            "VN",
 ]);
     }
     const newOverlay = getAsset(`assets/ui/images/${currentLine.style}-overlay.png`); 
@@ -1055,6 +1240,10 @@ function renderVNUI() {
 function removeKaplayVN() {
     // i just learned tags exist, im thinking about adding everything with the tag VN and then doing
     //kap.destroyAll("VN"); or i could be lazy asf and just destroy everything individually
+    kap.destroyAll("VN");
+    VNBg = null;
+    VNSprite = null;
+    document.getElementById("dialogue-box").style.display = "none";
 }
     
 document.addEventListener("keydown", (e) => {
@@ -1103,12 +1292,16 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "9") {
         loadDialogue("test");
     }
+    if (e.key === "8") {
+        startSong("pensive", "hard");
+    }
 });
 
 document.addEventListener("keydown", (e) => {
     if (e.key === "7") {
         // free play
     }
+    // add navFreeplay here & without a freeplay check bc freeplay alr checks inFreeplay
 });
 
 
@@ -1156,9 +1349,11 @@ let direction6K = ["left", "edit", "these", "values", "okay", "right"];
 let keybinds4K = ["D", "F", "J", "K"];
 let keybinds6K = ["S", "D", "F", "J", "K", "L"];
 
-let hpDraining = false;
-let invisNotes = false;
-// add back poison mechanics later
+let events = {
+    hpDraining: false,
+    invisNotes: false,
+    camBump: false
+};
 
 function handleHit(rating) {
     updateHp(rating);
@@ -1412,13 +1607,83 @@ function getSong(data) {
         opponentNotes: data.opponentNotes || [],
         playerNotes: data.playerNotes || [],
         events: data.events || []
-    };  
+    };
 }
 
-async function loadSong(song, difficulty) {
-    const r = await fetch (`assets/fnf/data/${song}/chart-${difficulty}.json`);
+let songAssets = [];
+
+function getSongAsset(path) {
+    for (let index = 0; index < songAssets.length; index++) {
+        if (songAssets[index].src === path) {
+            return songAssets[index].name;
+        }
+    }
+        alert("Missing asset:" + path);
+    return;
+}
+
+async function loadSongAsset(a) {
+    if (a.type === "sprite") return kap.loadSprite(a.name, a.src, a.options);
+        if (a.type === "music") return kap.loadMusic(a.name, a.src);
+        if (a.type === "sound") return kap.loadSound(a.name, a.src);
+        if (a.type === "shader") return kap.loadShaderURL(a.name, null, a.src);
+        if (a.type === "sheet") return kap.loadSpriteAtlas(a.src, a.data);
+}
+
+async function pushSongAsset(song, difficulty, mix = null) {
+    let nsz = [];
+    let pre = null;
+    if (!mix) pre = "";
+    if (mix) pre = `-${mix}`;
+    nsz.push({ type: "sound", name: `inst-${songData.name}${pre}`, src: `assets/fnf/songs/${song}/inst${pre}.ogg`});
+    nsz.push({ type: "sound", name: `voices-${songData.name}${pre}`, src: `assets/fnf/songs/${song}/voices${pre}.ogg`});
+    const guys = [songData.player, songData.opponent, songData.speaker, songData.player2, songData.opponent2];
+    for (let index = 0; index < guys.length; index++) {
+        let character = guys[index];
+        if (!character) continue;
+        let pagez = charData[character].pages;
+        for (let index2 = 0; index2 < pagez.length; index2++) {
+            let page = pagez[index2];
+            const j = await fetch(`assets/fnf/sprites/${page}.json`);
+            const anims = await j.json();
+            nsz.push({ type: "sprite", name: page, src: `assets/fnf/sprites/${page}.png`, options: anims });
+        }
+    }
+    for (let index = 0; index < songData.stageLayers.length; index++) {
+        let l = songData.stageLayers[index];
+        if (l.type === "static") nsz.push({ type: "sprite", name: l.name, src: `assets/fnf/${songData.week}/${l.src}`});
+        if (l.type === "animated") {
+            const j = await fetch(`assets/fnf/${songData.week}/${l.name}.json`);
+            const anims = await j.json();
+            nsz.push({ type: "sprite", name: l.name, src: `assets/fnf/${songData.week}/${l.src}`, options: anims });
+        }
+    }
+    await Promise.all(
+        nsz.map((a) => {
+            let l = false;
+            for (let index = 0; index < songAssets.length; index++) {
+                if (songAssets[index].src === a.src) {
+                    l = true;
+                    break;
+                }
+            }
+            if (!l) {
+            songAssets.push(a);
+            return loadSongAsset(a);
+            }
+        })
+    );
+}
+
+async function loadSong(song, difficulty, mix = null) {
+    let path = null;
+    if (!mix) path = `assets/fnf/data/${song}/chart-${difficulty}.json`;
+    if (mix) path = `assets/fnf/data/${song}/chart-${mix}-${difficulty}.json`;
+    const r = await fetch (path);
     const data = await r.json();
     songData = getSong(data);
+    await pushSongAsset(song, difficulty, mix);
+    alert("We got the song assets");
 }
 
 let maxBgWidth = 0;
@@ -1431,14 +1696,18 @@ async function getBgData() {
     maxBgHeight = data.height;
 }
 
-async function startSong(song, difficulty) {
-    await loadSong(song, difficulty);
+async function startSong(song, difficulty, mix = null) {
+    alert("Step 2");
+    await loadSong(song, difficulty, mix);
     await getBgData();
+    removeKaplayVN();
     resetScore();
     getNoteSpeed();
+    replaceNames();
     setAudio();
     timingController();
     baseBpm = songData.bpm;
+    animBPM = songData.bpm;
     if (songData.startCutscene) {
         playCutscene(songData.startCutscene, part2Start);
         return;
@@ -1472,6 +1741,7 @@ function restartSong() {
 }
 
 async function startCountdown() {
+    const beat = 60 / songData.bpm;
     const cd = ["3", "2", "1", "go"];
     for (let index = 0; index < cd.length; index++) {
         let step = cd[index];
@@ -1480,17 +1750,19 @@ async function startCountdown() {
         kap.play(audio);
         const sImg = kap.add([
             kap.sprite(img),
-            kap.pos(450, 800),
+            kap.pos(kap.center()),
             kap.anchor("center"),
             kap.opacity(1),
             kap.z(80),
+            kap.fixed(),
             "countdown",
             ]);
-        await kap.wait(0.5);
+        await kap.wait(beat);
     }
 }
 
 kap.onUpdate("countdown", (step) => {
+    const beat = 60 / songData.bpm;
     step.opacity = step.opacity - kap.dt() * 2;
     if (step.opacity <= 0.05) {
         kap.destroy(step);
@@ -1511,12 +1783,14 @@ function playCutscene(src, finished) {
 
 // this (setAudio) might be a little flawed bc this stops working the second its like bf-christmas as player im going to make
 let songCharacters = null;
-
+// all bf and pico variants:
+// bf kg kg-nervous kg-beach
+// pico pico-nervous pico-beach pico-beach2 pico-holding-kg
 function replaceNames() {
     let p1 = songData.player;
     let p2 = songData.player2;
     let o1 = songData.opponent;
-    let o2 = songData.opponent;
+    let o2 = songData.opponent2;
     let s = songData.speaker;
     if (songData.player === "pico-nervous") {
         p1 = "pico";
@@ -1535,19 +1809,19 @@ instId = null;
 voicesPId = null;
 voicesOId = null;
     if (!songData.mix) {
-instId = getAsset(`assets/fnf/songs/${songData.id}/inst.ogg`);
-voicesPId = getAsset(`assets/fnf/songs/${songData.id}/voices.ogg`);
+instId = getSongAsset(`assets/fnf/songs/${songData.id}/inst.ogg`);
+voicesPId = getSongAsset(`assets/fnf/songs/${songData.id}/voices.ogg`);
 if (!voicesPId) {
-voicesPId = getAsset(`assets/fnf/songs/${songData.id}/voices-${songData.player}.ogg`);
-voicesOId = getAsset(`assets/fnf/songs/${songData.id}/voices-${songData.opponent}.ogg`);
+voicesPId = getSongAsset(`assets/fnf/songs/${songData.id}/voices-${songCharacters.player}.ogg`);
+voicesOId = getSongAsset(`assets/fnf/songs/${songData.id}/voices-${songCharacters.opponent}.ogg`);
 }
     }
     if (songData.mix) {
-        instId = getAsset(`assets/fnf/songs/${songData.id}/inst-${songData.mix}.ogg`);
-        voicesPId = getAsset(`assets/fnf/songs/${songData.id}/voices-${songData.mix}.ogg`);
+        instId = getSongAsset(`assets/fnf/songs/${songData.id}/inst-${songData.mix}.ogg`);
+        voicesPId = getSongAsset(`assets/fnf/songs/${songData.id}/voices-${songData.mix}.ogg`);
         if (!voicesPId) {
-            voicesPId = getAsset(`assets/fnf/songs/${songData.id}/voices-${songData.player}-${songData.mix}.ogg`);
-            voicesOId = getAsset(`assets/fnf/songs/${songData.id}/voices-${songData.opponent}-${songData.mix}.ogg`);
+            voicesPId = getSongAsset(`assets/fnf/songs/${songData.id}/voices-${songCharacters.player}-${songData.mix}.ogg`);
+            voicesOId = getSongAsset(`assets/fnf/songs/${songData.id}/voices-${songCharacters.opponent}-${songData.mix}.ogg`);
         }
     }
 }
@@ -1843,8 +2117,8 @@ function renderFNFSprite() {
     FNFopponent2 = null;
     FNFspeaker = null;
         FNFplayer = kap.add([
-            kap.sprite(songData.player, { anim: "idle", animSpeed: songData.bpm / 576 }),
-            kap.pos(songData.playerPosition),
+            kap.sprite(getPage("idle", songData.player), { anim: "idle"}),
+            kap.pos(songData.playerPosition[0], songData.playerPosition[1]),
             kap.scale(charData[songData.player].scale),
             kap.z(10),
             "checkBPM",
@@ -1853,8 +2127,8 @@ function renderFNFSprite() {
         ]);
     if (songData.opponent) {
         FNFopponent = kap.add([
-            kap.sprite(songData.opponent, { anim: "idle", animSpeed: songData.bpm / 576 }),
-            kap.pos(songData.opponentPosition),
+            kap.sprite(getPage("idle", songData.opponent), { anim: "idle"}),
+            kap.pos(songData.opponentPosition[0], songData.opponentPosition[1]),
             kap.scale(charData[songData.opponent].scale),
             kap.z(10),
             "checkBPM",
@@ -1864,8 +2138,8 @@ function renderFNFSprite() {
     }
     if (songData.speaker) {
         FNFspeaker = kap.add([
-            kap.sprite(songData.speaker, { anim: "idle", animSpeed: songData.bpm / 576 }),
-            kap.pos(songData.speakerPosition),
+            kap.sprite(getPage("idle", songData.speaker), { anim: "idle"}),
+            kap.pos(songData.speakerPosition[0], songData.speakerPosition[1]),
             kap.scale(charData[songData.speaker].scale),
             kap.z(9),
             "checkBPM",
@@ -1875,8 +2149,8 @@ function renderFNFSprite() {
     }
     if (songData.player2) {
     FNFplayer2 = kap.add([
-            kap.sprite(songData.player2, { anim: "idle", animSpeed: songData.bpm / 576 }),
-            kap.pos(songData.player2Position),
+            kap.sprite(getPage("idle", songData.player2), { anim: "idle"}),
+            kap.pos(songData.player2Position[0], songData.player2Position[1]),
             kap.scale(charData[songData.player2].scale),
             kap.z(10),
             "checkBPM",
@@ -1886,8 +2160,8 @@ function renderFNFSprite() {
     }
     if (songData.opponent2) {
         FNFopponent2 = kap.add([
-            kap.sprite(songData.opponent2, { anim: "idle", animSpeed: songData.bpm / 576 }),
-            kap.pos(songData.opponent2Position),
+            kap.sprite(getPage("idle", songData.opponent2), { anim: "idle"}),
+            kap.pos(songData.opponent2Position[0], songData.opponent2Position[1]),
             kap.scale(charData[songData.opponent2].scale),
             kap.z(10),
             "checkBPM",
@@ -1899,10 +2173,10 @@ function renderFNFSprite() {
 
 function renderFNFBg() {
     songData.stageLayers.forEach(l => {
-        const layerSrc = getAsset(`assets/fnf/${songData.week}/${l.src}`);
+        const layerSrc = getSongAsset(`assets/fnf/${songData.week}/${l.src}`);
         let options = {};
         if (l.type === "animated") {
-            options = { anim: "idle", animSpeed: songData.bpm / 576};
+            options = { anim: "idle"};
         }
         const layer = kap.add([
             kap.sprite(layerSrc, options),
@@ -1927,22 +2201,24 @@ function getDirection(lane) {
 function getPage(animation, charId, char) {
     let pages = charData[charId].pages;
     for (let index = 0; index < pages.length; index++) {
-        char.sprite = pages[index];
-        if (char.hasAnim(animation)) {
-            return pages[index];
+        if (kap.getSprite(pages[index]).data.anims[animation]) {
+        return pages[index];
         }
     }
 }
     
-function animate(char, charId, animation, hold = 0) {
+function animate(char, charId, animation, hold = 0, ignoreI) {
     if (!char) return;
-    char.sprite = getPage(animation, charId, char);
+    if (animation === "idle" && ignoreI) return;
+    let page = getPage(animation, charId);
+    if (char.sprite !== page) {
+        char.use(kap.sprite(page));
+    }
     char.holdTimer = hold;
     
     if (animation === "idle") {
-        char.animSpeed = songData.bpm / 576;
         char.tag("checkBPM");
-        char.play("idle", { loop: true });
+        char.play("idle");
         return;
     }
 
@@ -1968,6 +2244,9 @@ function animate(char, charId, animation, hold = 0) {
         return;
     }
     if (animation === "miss-left" || animation === "miss-right" || animation === "miss-up" || animation === "miss-down") {
+        char.play(animation);
+        return;
+
     }
     char.play(animation, {
         onEnd: () => {
@@ -1981,21 +2260,10 @@ kap.onUpdate("FNFChar", (character) => {
         character.holdTimer -= kap.dt();
         if (character.holdTimer <= 0) {
             character.holdTimer = 0;
-            if (character === FNFplayer && heldKeys.size === 0) {
-                animate(character, songData.player, "idle");
+            if ((character === FNFplayer || character === FNFplayer2) && heldKeys.size > 0) {
+                return;
             }
-            if (character === FNFopponent) {
-                animate(character, songData.opponent, "idle");
-            }
-            if (character === FNFplayer2 && heldKeys.size === 0) {
-                animate(character, songData.player2, "idle");
-            }
-            if (character === FNFopponent2) {
-                animate(character, songData.opponent2, "idle");
-            }
-            if (character === FNFspeaker) {
-                animate(character, songData.speaker, "idle");
-            }
+            character.tag("checkBPM");
         }
     }
 });
@@ -2031,8 +2299,44 @@ function setCamera() {
     zoom = startZoom;
 }
 
-// im making this the onUpdate that has FNF game loop stuff
+let et = 0;
+let b2 = -1;
+let animBPM = 0;
+kap.onUpdate(() => {
+    if (!FNFplayer) return;
+    let beat = 60 / animBPM;
+    if (!inst) {
+        et += kap.dt();
+    }
+    if (inst) {
+        let time = inst.time();
+        et = time;
+    }
+    let cb2 = Math.floor(et / (beat));
+    if (cb2 > b2) {
+        b2 = cb2;
+        if (animBPM !== songData.bpm) {
+        animBPM = songData.bpm;
+            b2 = Math.floor(et / (60 / animBPM));
+        }
+        const guys = [songData.player, songData.opponent, songData.player2, songData.opponent2];
+        const guysId = [FNFplayer, FNFopponent, FNFplayer2, FNFopponent2]
+        for (let index = 0; index < guys.length; index++) {
+            let guy = guys[index];
+            let dude = guysId[index];
+            if (!guys[index]) continue;
+            if ((guy === songData.opponent || guy === songData.opponent2) && dude.holdTimer > 0 && dude.holdTimer <= beat * 0.25) {
+                dude.holdTimer = 0;
+                dude.tag("checkBPM");
+            }
+            let busy = dude.is("checkBPM") && dude.curAnim() !== "idle";;
+            animate(guysId[index], guys[index], "idle", 0, !busy);
+        }
+    }
+        // handle speaker anim later
+});
 
+    // im making this the onUpdate that has FNF game loop stuff
 kap.onUpdate(() => {
 if (!inSong) return;
     let time = inst.time() * 1000;
@@ -2056,6 +2360,11 @@ if (!inSong) return;
 });
 
 function updateCamera(targetX, targetY, zoom = 1, zoomSpeed = 3, lerpSpeed = 3) {
+    if (camBump) {
+        let beat = (60 / songData.bpm / 1000); // in seconds i think i need to devide by 1000
+        let progression = (time % beat) / beat; // in miliseconds
+        zoom += kap.lerp(0.05, 0, progression);
+    }
     let pos = kap.getCamPos();
     let scale = kap.getCamScale();
     let targetScale = kap.vec2(zoom, zoom);
@@ -2073,6 +2382,7 @@ function updateCamera(targetX, targetY, zoom = 1, zoomSpeed = 3, lerpSpeed = 3) 
 }
 kap.onUpdate("head", (note) => {
     if (!inSong) return;
+    let beat = 60 / songData.bpm;
     let diff = note.time - (inst.time() * 1000);
     if (settings.downscroll) {
     note.pos.y = 974 - (diff * 0.3 * songData.scrollSpeed);
@@ -2094,10 +2404,10 @@ kap.onUpdate("head", (note) => {
         animateReceptor("oppR", note.lane, "hit");
         if (note.length === 0) {
         if (note.target === 0) {
-            animate(FNFopponent, songData.opponent, path, 0.35);
+            animate(FNFopponent, songData.opponent, path, beat*1.3);
         }
         if (note.target === 1) {
-            animate(FNFopponent2, songData.opponent2, path, 0.35);
+            animate(FNFopponent2, songData.opponent2, path, beat*1.3);
         }
         }
     }
@@ -2145,8 +2455,8 @@ if (!inSong) return;
             note.missed = true;
             handleHit("miss");
                 let missPath = `miss-${getDirection(note.lane)}`;
-                if (note.target === 0) animate(FNFplayer, songData.player, missPath, 0.5);
-                if (note.target === 1) animate(FNFplayer2, songData.player2, missPath, 0.5);
+                if (note.target === 0) animate(FNFplayer, songData.player, missPath, beat*1.3);
+                if (note.target === 1) animate(FNFplayer2, songData.player2, missPath, beat*1.3);
         }
         if (bodyTime <= 0) {
             if (heldKeys.has(note.lane)) {
@@ -2239,9 +2549,6 @@ let baseBpm = 0;
 
 function changeBPM(bpm) {
     songData.bpm = bpm;
-    kap.get("checkBPM").forEach(a => {
-        a.animSpeed = songData.bpm / 576;
-    });
 }
 
 function spawnSplash(lane) {
@@ -2287,11 +2594,14 @@ let oppIcon = null;
 
 function renderHealthbar() {
     let y = 0;
+    let offset = 0;
     if (settings.downscroll) {
         y = 1099 - 980;
+        offset = -40;
     }
     if (!settings.downscroll) {
         y = 980;
+        offset = 40;
     }
     if (hpbar) {
         kap.destroy(hpbar);
@@ -2306,6 +2616,8 @@ function renderHealthbar() {
         oppBar = null;
     }
     let bar = getAsset(`assets/fnf/ui/healthbar/healthbar.png`);
+    let pi = getAsset(charData[songData.player].icons.neutral);
+    let oi = getAsset(charData[songData.opponent].icons.neutral);
     let pColor = charData[songData.player].color;
     let oColor = charData[songData.opponent].color;
      hpbar = kap.add([
@@ -2315,14 +2627,66 @@ function renderHealthbar() {
                 kap.fixed(),
                 kap.z(70),
             ]);
-    // add stuff here idk man i gotta search stuff up also hp bar width is 930 black part width is 7 inside is 916px
+    plaBar = hpbar.add([
+        kap.rect(920, 25),
+        kap.pos(0,offset),
+        kap.color(pColor),
+        kap.anchor("center"),
+        kap.z(68),
+        ]);
+    oppBar = hpbar.add([
+        kap.rect(458, 25),
+        kap.pos(-458,offset),
+        kap.color(oColor),
+        kap.anchor("left"),
+        kap.z(68),
+        ]);
+    plaIcon = hpbar.add([
+        kap.sprite(pi),
+        kap.pos(0,offset),
+        kap.anchor("center"),
+        kap.z(71),
+        ]);
+    oppIcon = hpbar.add([
+        kap.sprite(oi),
+        kap.pos(0,offset),
+        kap.anchor("center"),
+        kap.z(71),
+        kap.flipX(true),
+        ]);
 }
 
-function updateHealthbar() {
-    alert("Empty function | updateHealthbar");
+function updateHealthbar(time) {
+    const percent = hp / maxHp;
+    let center = 458 - (percent * 916);
+    let distance = 30;
+    plaIcon.pos.x = center + distance;
+    oppIcon.pos.x = center - distance;
+    if (percent <= 0.25) {
+        plaIcon.sprite = getAsset(charData[songData.player].icons.losing);
+        let e = getAsset(charData[songData.opponent].icons.winning);
+        if (e) oppIcon.sprite = e;
+        if (!e) oppIcon.sprite = getAsset(charData[songData.opponent].icons.neutral);
+    }
+    if (percent >= 0.75) {
+        oppIcon.sprite = getAsset(charData[songData.opponent].icons.losing);
+        let e = getAsset(charData[songData.player].icons.winning);
+        if (e) plaIcon.sprite = e;
+        if (!e) plaIcon.sprite = getAsset(charData[songData.player].icons.neutral);
+    }
+    if (percent < 0.75 && percent > 0.25) {
+        plaIcon.sprite = getAsset(charData[songData.player].icons.neutral);
+        oppIcon.sprite = getAsset(charData[songData.opponent].icons.neutral);
+    }
+    // if condition
+    // use sprite special
+    let beat = 60 / songData.bpm;
+    let progression = (time % beat) / beat;
+    let scale = kap.lerp(1, 1.2, progression);
+    plaIcon.scale = kap.vec2(scale);
+    oppIcon.scale = kap.vec2(scale);
 }
 
 setTimeout(() => {
     loadDialogue("test");
 }, 10000);
-
