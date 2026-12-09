@@ -371,7 +371,6 @@ async function getFreeplay() {
             });
         }
     }
-    // grab all the charts chart-{difficulty}.json chart-{mix}-{difficulty}.json
     return { vndata, songs };
 }
 
