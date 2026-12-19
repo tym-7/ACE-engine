@@ -1,3 +1,40 @@
+# 2026-12-18 [v0.0.0-build7]
+- Added setting to block/allow special song events in freeplay
+- Added FPS counter logic + visuals
+- Added grade and combo rank logic
+- Added song intro
+- Changed countdown to align with BPM
+- Changed how idle animations interact with BPM
+- Bug fixes
+  - Receptors not rendering properly
+  - Player not animating properly
+  - Note positions not updating correctly
+  - Note splashes freezing on the first frame for lane 0
+
+# 2026-12-01 [v0.0.0-build6]
+- Added autoplay option for dialogue (skips after 1s)
+- Added support for styling buttons
+- Fixed a bug for choices
+- Added a backlog for dialogue
+- Added support to animate visual novel sprites
+- Added high scores for songs
+- Edited how saves work
+- Added overlays to receptors given the setting
+- Added option to set dialogue triggers in the middle with a delay
+- Deleted feature that became useless because of changes while rewriting the old engine: currentChapter
+  - Current chapter was supposed to show a graphic for completing a chapter and keeping track of what week the player was on, though that way was unreliable
+- Added ability to give transitions to backgrounds
+  - Current transitions are "fadeIn" and "fadeOut"
+ - Added ability to add full screen images during dialogue "CGs"
+ - Added feature to remove the current background by setting background in the JSON to "null"
+ - Added ability to color text in dialogue
+ - Added ability to replace text with variables
+ - Added ability to jump to a line id with choices
+ - Added support for mixes
+ - Added rebinding keybinds
+ - Added hp gain to holding long notes
+ - Added function replaceNames to easily group characters under the same type for naming conventions (eg pico-nervous becomes pico) like grabbing audio
+
 # 2026-11-22 [v0.0.0-build5]
 - Added receptor rendering
 - Made edits to how BPM changing works
