@@ -17,13 +17,22 @@ let loaded = 0;
 //  ui button stuff for vn part, menu music things, freeplay ui
 // does freeplay need to block item gaining flag stuff anymore if saves load what is read from the loaded saves itself? look into it
 
+// bugs: i had a bug where pico continued to animate his pose after a hold note; i was holding for a really long time and when i tried to
+// recreate it, pico went back to his idle as normal
+
 async function addAssets() {
     const r = await fetch("data/assets.json");
     assets = await r.json();
+    kap.loadFont("Doiscallme", "fonts/docallismeonstreet.otf");
+    kap.loadFont("Blue Winter", "fonts/Blue%20Winter.ttf");
+    kap.loadFont("VCR", "fonts/VCR.ttf");
 
     await Promise.all(
     assets.map((a) => {
-        if (a.type === "sprite") return kap.loadSprite(a.name, a.src, a.options);
+        if (a.type === "sprite") {
+            loaded++;
+            return kap.loadSprite(a.name, a.src, a.options);
+        }
         if (a.type === "music") return kap.loadMusic(a.name, a.src);
         if (a.type === "sound") return kap.loadSound(a.name, a.src);
         if (a.type === "shader") return kap.loadShaderURL(a.name, null, a.src);
@@ -55,8 +64,6 @@ let start = true;
 
 kap.load(addAssets());
 kap.setBackground(0,0,0);
-
-kap.loadFont("Doiscallme", "fonts/docallismeonstreet.otf");
 
 let version = "0.0.0";
 
@@ -136,13 +143,15 @@ let settings = {
   speedNotes: 0,
   overlay: 0,
   midscroll: false,
-    translate: false,
+    noteOffset: 0,
+    eventsFreeplay: true,
+    translate: true,
   downscroll: false,
     hardMode: false,
   skipPrologue: false,
     muteBlips: false,
     autoplay: false,
-  showFPS: false
+  showFPS: true // set to false later
 };
 
 function getTextSpeed() {
@@ -169,6 +178,24 @@ function getNoteSpeed() {
 function getOverlay() {
     return settings.overlay / 10;
 }
+
+const info = document.getElementById('info');
+const fpsText = document.getElementById('fps');
+const versionText = document.getElementById('version');
+let fps = 0;
+
+if (settings.showFPS) {
+    info.style.display = "block";
+    versionText.innerHTML = `ACE Engine v${version}`;
+}
+if (!settings.showFPS) {
+    info.style.display = "none";
+}
+
+kap.onUpdate(() => {
+    fps = Math.round(kap.debug.fps());
+    fpsText.innerHTML = `FPS: ${fps}`;
+});
 
 let menuMusic = [];
 function handleMenuMusic() {
@@ -371,6 +398,7 @@ async function getFreeplay() {
             });
         }
     }
+    // grab all the charts chart-{difficulty}.json chart-{mix}-{difficulty}.json
     return { vndata, songs };
 }
 
@@ -519,6 +547,7 @@ let fullText = "";
 let nextScene = null;
 
 async function loadDialogue(sceneName, lineId = null) {
+    if (songState) return;
     const r = await fetch(`assets/vn/dialogue/${sceneName}.json`);
     const sceneData = await r.json();
     currentScene = sceneName;
@@ -535,7 +564,6 @@ async function loadDialogue(sceneName, lineId = null) {
             inDialogue = true;
             dialogueQueue = getLine(data);
             document.getElementById("dialogue-box").style.display = "block";
-    document.getElementById("dialogue-background").style.display = "block";
             const l = dialogueQueue.length;
             if (lineId) {
                 for (let index = 0; index < l; index++) {
@@ -552,11 +580,9 @@ async function loadDialogue(sceneName, lineId = null) {
 function closeDialog() {
   const text = document.getElementById("dialogue-text");
   const box = document.getElementById("dialogue-box");
-  const bg = document.getElementById("dialogue-background");
 
   text.innerHTML = "";
   box.style.display = "none";
-  bg.style.display = "none";
 }
 
 function gameOver() {
@@ -744,6 +770,10 @@ function renderLine(line) {
     if (currentLine.translation && settings.translate) {
         translateText();
     }
+
+    if (currentLine.speaker) {
+        speaker.innerHTML = `${currentLine.speaker}`;
+    }
     
     if (currentLine.id) {
         currentId = currentLine.id;
@@ -792,15 +822,15 @@ function renderBox(style) {
     document.getElementById("dialogue-text").style.color = "white";
     if (style === 'pico') {
         VNColor.color = Color.fromHex("#356849");
-        box.style.border = '14px solid #0a2d24';
+        VNBorder.outline.color = kap.rgb("#0a2d24");
     }
     if (style === 'bf') {
         VNColor.color = Color.fromHex("#263a8e");
-    box.style.border = '14px solid #1d0d59';
+        VNBorder.outline.color = kap.rgb("#1d0d59");
   } 
     if (style === 'picothink') {
     VNColor.color = Color.fromHex("#458b61");
-    box.style.border = '14px solid #144444';
+    VNBorder.outline.color = kap.rgb("#144444");
     }
     
 }
@@ -1077,6 +1107,7 @@ let VNBox = null;
 let VNTag = null;
 let VNColor = null;
 let VNCg = null;
+let VNBorder = null;
 
 function renderVNSprite() {
     if (VNSprite) {
@@ -1183,7 +1214,6 @@ function renderVNBg() {
 }
 
 function renderVNUI() {
-    // render the tag and the bg box here cuz they use images too okay now just the tag
     // honestly what im thinking to render full screen images is just overlaying an image on screen z(10) and set text to null so no dialogue plays instead of hiding the box
     // i was going to want to make this a trigger but since triggers isnt passed i can afford just ahving it
     if (!VNColor) {
@@ -1194,6 +1224,30 @@ function renderVNUI() {
             kap.color(0,0,0),
             kap.fixed(),
             kap.z(2),
+            "VN",
+            ]);
+    }
+    if (!VNBorder) {
+        VNBorder = kap.add([
+            kap.rect(1186, 236, {fill: false}),
+            kap.pos(797.5, 864),
+            kap.anchor("center"),
+            kap.outline(14, kap.rgb(0,0,0)),
+            kap.fixed(),
+            kap.z(3),
+            "VN",
+            ]);
+    }
+
+    const tag = getAsset(`assets/ui/images/speaker-tag.png`);
+    if (!VNTag) {
+        VNTag = kap.add([
+            kap.sprite(tag),
+            kap.pos(797, 735),
+            kap.anchor("center"),
+            kap.fixed(),
+            kap.z(5),
+            "VN",
             ]);
     }
 
@@ -1250,11 +1304,19 @@ document.addEventListener("keydown", (e) => {
         if (inDialogue) {
         handleDialogue();
         }
+        if (inSong && canPause) {
+            // pause
+        }
+        if (!inSong && canPause) {
+            // advance results
+            // i dont think im making a whole new "inResults" variable 
+        }
     }
 });
 
 // making it into a separate function for idk mobile support
 function handleDialogue(handled = false) {
+    if (songState) return;
     const enter = getAsset(`assets/vn/sfx/blips/textboxClick.mp3`);
     if (finishId) {
         clearTimeout(finishId);
@@ -1308,6 +1370,8 @@ document.addEventListener("keydown", (e) => {
 
 // put fnf stuff here
 
+const baseSpeed = 0.6;
+
 let timing = null;
 
 let hp = 100;
@@ -1339,6 +1403,7 @@ let voicesPId = null;
 let voicesOId = null;
 
 let inSong = false;
+let songState = false;
 let canPause = false;
 let isPaused = false;
 let blueBalled = false;
@@ -1415,24 +1480,50 @@ function updateHp(rating) {
         table = normalTable;
     }
     let num = table[rating];
-    if (hpDraining && num > 0) return;
+    if (events.hpDraining && num > 0) return;
     hp = Math.min(maxHp, hp + num);
 }
 
 function calculateAccuracy() {
-    totalHit = sick + good + bad + shit + miss;
+    let totalHit = sick + good + bad + shit + miss;
     if (totalHit === 0) return "??";
     let pts = sick + (good * 0.75) + (bad * 0.5) + (shit * 0.25) + (miss * 0);
     let acc = (pts / totalHit) * 100;
-    return Number(accuracy.toFixed(2));
+    return Number(acc.toFixed(2));
 }
 
 function calculateGrade() {
-    alert("Empty function | calculateGrade");
+  const acc = Number(accuracy);
+  if (acc >= 99.00) {
+    return "SSS";
+  } else if (acc >= 97.00) {
+    return "SS";
+  } else if (acc >= 95.00) {
+    return "S";
+  } else if (acc >= 90.00) {
+    return "A";
+  } else if (acc >= 80.00) {
+    return "B";
+  } else if (acc >= 70.00) {
+    return "C";
+  } else {
+    return "D";
+  }
 }
 
 function calculateComboRank() {
-    alert("Empty function | calculateComboRank");
+  if (miss >= 10) {
+    return "Clear";
+  } else if (miss > 0 && miss <= 9) {
+    return "SDCB";
+  }
+  if (bad > 0 || shit > 0) {
+    return "FC";   
+  } else if (good > 0) {
+    return "GFC";  
+  } else {
+    return "SFC";  
+  }
 }
 
 function timingController() {
@@ -1458,6 +1549,8 @@ function timingController() {
 }
 
 let heldKeys = new Set();
+let wasHolding1 = false;
+let wasHolding2 = false;
 
 window.addEventListener("keydown", (e) => {
     if (e.repeat) return;
@@ -1489,11 +1582,13 @@ window.addEventListener("keyup", (e) => {
 function releaseLane(lane) {
     heldKeys.delete(lane);
     animateReceptor("plaR", lane, "idle");
-    if (FNFplayer.holdTimer <= 0 && heldKeys.size === 0) {
+    if (FNFplayer.holdTimer <= 0 && heldKeys.size === 0 && wasHolding1) {
         animate(FNFplayer, songData.player, "idle");
+        wasHolding1 = false;
     }
-    if (FNFplayer2 && FNFplayer2.holdTimer <= 0 && heldKeys.size === 0) {
+    if (FNFplayer2 && FNFplayer2.holdTimer <= 0 && heldKeys.size === 0 && wasHolding2) {
         animate(FNFplayer2, songData.player2, "idle");
+        wasHolding2 = false;
     }
 }
 
@@ -1519,13 +1614,14 @@ function checkHit(lane) {
         return;
     }
     let diff = Math.abs(hitTime - closestNote.time);
-    if (diff > timing.shit) {
-        ghostTap(lane);
+    if (diff > timing.shit || !closestNote) {
+        //ghostTap(lane);
         animateReceptor("plaR", lane, "press");
         return;
     }
     if (diff <= timing.sick) {
         handleHit("sick");
+        spawnSplash(lane);
         kap.destroy(closestNote);
     } else if (diff <= timing.good) {
         handleHit("good");
@@ -1537,17 +1633,19 @@ function checkHit(lane) {
         handleHit("shit");
         kap.destroy(closestNote);
     }
-    grade = calculateGrade();
     accuracy = calculateAccuracy();
+    grade = calculateGrade();
     comboRank = calculateComboRank();
     animateReceptor("plaR", lane, "hit");
     let path = `hit-${getDirection(lane)}`;
     if (closestNote.length === 0) {
-    if (closestNote.target === 1) {
-        animate(FNFplayer2, songData.player2, path);
+    if (closestNote.ctarget === 1) {
+        animate(FNFplayer2, songData.player2, path, 60 / songData.bpm);
+        wasHolding2 = true;
     }
-    if (closestNote.target === 0) {
-        animate(FNFplayer, songData.player, path);
+    if (closestNote.ctarget === 0) {
+        animate(FNFplayer, songData.player, path, 60 / songData.bpm);
+        wasHolding1 = true;
     }
     }
 }
@@ -1697,6 +1795,7 @@ async function getBgData() {
 
 async function startSong(song, difficulty, mix = null) {
     alert("Step 2");
+    songState = true;
     await loadSong(song, difficulty, mix);
     await getBgData();
     removeKaplayVN();
@@ -1721,22 +1820,47 @@ async function startSong(song, difficulty, mix = null) {
             sprite.play("idle"); // i cant remember why but i have a reminder to make a "animated" tag instead and replace changeBPM with animated
         }); // like wouldnt all animated things have changeBPM?
         changeBPM(baseBpm);
+        resetScore();
         renderReceptors();
         if (mobileControls) {
         renderLanes();
         }
         setCamera();
         await startCountdown();
+        songIntro();
     inst = kap.play(instId);
     voicesP = kap.play(voicesPId);
     if (voicesOId) {
         voicesO = kap.play(voicesOId);
     }
         canPause = true;
+        inSong = true;
+        inst.onEnd(() => {
+            alert("finish");
+        //showResults();
+        inSong = false;
+    });
 }
 
 function restartSong() {
     alert("Empty function | restartSong");
+    inst = null;
+    voicesP = null;
+    voicesO = null;
+    kap.destroyAll("note");
+    for (let index = 0; index < songData.playerNotes.length; index++) {
+        let note = songData.playerNotes[index];
+        note.spawned = false;
+    }
+    for (let index = 0; index < songData.opponentNotes.length; index++) {
+        let note = songData.opponentNotes[index];
+        note.spawned = false;
+    }
+    for (let index = 0; index < songData.events.length; index++) {
+        let event = songData.events[index];
+        event.happened = false;
+    }
+    part2Start();
 }
 
 async function startCountdown() {
@@ -1853,6 +1977,63 @@ function checkAudio (time) {
     }
 }
 
+async function songIntro() {
+    const sprite = getAsset(`assets/ui/images/song-intro.png`);
+    const intro = kap.add([
+        kap.sprite(sprite),
+        kap.pos(-833,85),
+        kap.fixed(),
+        kap.z(100),
+        kap.timer(),
+        ]);
+    const diff = intro.add([
+        kap.text(`${songData.difficulty}`, {size: 30, font: "VCR"}),
+        kap.pos(45, 280),
+        kap.color("#8eff6b"),
+        kap.fixed(),
+        kap.z(101),
+        kap.anchor("center"),
+        ]);
+    const name = intro.add([
+        kap.text(`${songData.name}`, {size: 30, font: "VCR"}),
+        kap.pos(170, 230),
+        kap.color("#8eff6b"),
+        kap.fixed(),
+        kap.z(101),
+        ]);
+    const composer = intro.add([
+        kap.text(`COMPOSER: ${songData.composer}`, {size: 30, font: "VCR"}),
+        kap.pos(170, 265),
+        kap.color("#8eff6b"),
+        kap.fixed(),
+        kap.z(101),
+        ]);
+    const charter = intro.add([
+        kap.text(`CHARTER: ${songData.charter}`, {size: 30, font: "VCR"}),
+        kap.pos(170, 300),
+        kap.color("#8eff6b"),
+        kap.fixed(),
+        kap.z(101),
+        ]);
+    intro.tween(
+        intro.pos,
+        kap.vec2(0, intro.pos.y),
+        1,
+        (val) => intro.pos = val,
+        kap.easings.easeInOutCubic
+    );
+    await kap.wait(4); // if sliding in takes 1 then it should be 4 to wait 3s
+    intro.tween(
+        intro.pos,
+        kap.vec2(-833, intro.pos.y),
+        1.5,
+        (val) => intro.pos = val,
+        kap.easings.easeInOutCubic
+    );
+    await kap.wait(2);
+    intro.destroy();
+}
+
 function updateHighscores(song, score) {
     const oldScore = songScores[song] || 0;
     if (score > oldScore) {
@@ -1928,7 +2109,7 @@ kap.onTouchEnd((pos, t) => {
     }
 });
 
-function renderReceptors() {
+async function renderReceptors() {
     kap.destroyAll("receptor");
     kap.destroyAll("overlay");
     let spacing = 155;
@@ -1967,9 +2148,10 @@ function renderReceptors() {
                     kap.fixed(),
                     kap.z(50),
                     "receptor",
-                    "oppR"
+                    "oppR",
+                    { lane: index }
                 ]);
-            kap.wait(index * 0.2, () => r.fadeIn(0.3));
+            await kap.wait(0.2);
             }
     }
         const plaOverlay = kap.add([
@@ -1991,9 +2173,10 @@ function renderReceptors() {
                 kap.fixed(),
                 kap.z(50),
                 "receptor",
-                "plaR"
+                "plaR",
+                { lane: index }
             ]);
-            kap.wait((index + delay) * 0.2, () => r.fadeIn(0.3));
+            await kap.wait(0.2);
         }
     }
     if (songData.lanes === 6) {
@@ -2003,12 +2186,18 @@ function renderReceptors() {
     //
 }
 
+kap.onUpdate("receptor", (r) => {
+    if (r.opacity < 1) {
+        r.opacity = Math.min(1, r.opacity + kap.dt() * 3);
+    }
+});
+
 function spawnNote(n, mustHit) {
     const time = n[0];
     const lane = n[1];
     const length = n[2];
     const type = n[3] || 0;
-    const target = n[4] || 0;
+    const ctarget = n[4] || 0;
 
     let spacing = 155;
     let posX = 175;
@@ -2047,18 +2236,18 @@ function spawnNote(n, mustHit) {
             lane: lane,
             length: length,
             type: type,
-            target: target,
+            ctarget: ctarget,
             mustHit: mustHit
         }
     ]);
     if (length > 0) {
-        let height = length * 0.3 * songData.scrollSpeed;
+        let height = length * baseSpeed * songData.scrollSpeed;
         let endY = y + height;
         if (settings.downscroll) {
             endY = y - height;
         }
         const body = kap.add([
-            kap.sprite(`body_${lane}`, { width: 50, height: height }),
+            kap.sprite(`body_${lane}`, { width: 150, height: height }),
             kap.pos(x, y),
             kap.anchor(anchor),
             kap.fixed(),
@@ -2071,9 +2260,9 @@ function spawnNote(n, mustHit) {
                 lane: lane,
                 length: length,
                 type: type,
-                target: target,
+                ctarget: ctarget,
                 mustHit: mustHit,
-                parent: note
+                owner: note
             }
         ]);
         const end = kap.add([
@@ -2090,9 +2279,9 @@ function spawnNote(n, mustHit) {
                 lane: lane,
                 length: length,
                 type: type,
-                target: target,
+                ctarget: ctarget,
                 mustHit: mustHit,
-                parent: note
+                owner: note
             }
         ]);
         note.body = body;
@@ -2299,16 +2488,19 @@ function setCamera() {
 }
 
 let et = 0;
-let b2 = -1;
+let b2 = -1; // im ngl i forgot what these do already but i think thats fine bc this is boring math shit
 let animBPM = 0;
 kap.onUpdate(() => {
     if (!FNFplayer) return;
     let beat = 60 / animBPM;
-    if (!inst) {
+    let time = null;
+    if (inst) {
+        time = inst.time();
+    }
+    if (time * 2 < beat || !inst) {
         et += kap.dt();
     }
     if (inst) {
-        let time = inst.time();
         et = time;
     }
     let cb2 = Math.floor(et / (beat));
@@ -2328,11 +2520,16 @@ kap.onUpdate(() => {
                 dude.holdTimer = 0;
                 dude.tag("checkBPM");
             }
-            let busy = dude.is("checkBPM") && dude.curAnim() !== "idle";;
+            //if ((guy === songData.player || guy === songData.player2) && dude.holdTimer < 0.1 && heldKeys.size === 0) {
+                //dude.holdTimer = 0;
+                //dude.tag("checkBPM");
+            //}
+            let busy = dude.is("checkBPM") && dude.curAnim() !== "idle";
             animate(guysId[index], guys[index], "idle", 0, !busy);
         }
     }
         // handle speaker anim later
+    // i think i would do let something = false; something = !something, if something anim left if !something anim right
 });
 
     // im making this the onUpdate that has FNF game loop stuff
@@ -2342,16 +2539,17 @@ if (!inSong) return;
     updateCamera(targetX, targetY, zoom, zoomSpeed, lerpSpeed);
     handleEvent(time);
     checkAudio(time);
+    updateHealthbar(time);
     for (let index = 0; index < songData.playerNotes.length; index++) {
         let note = songData.playerNotes[index];
-        if (!note.spawned && note.time < time + 2000) {
+        if (!note.spawned && note[0] < time + 2000 + settings.noteOffset) {
         spawnNote(note, true);
         note.spawned = true;
         }
     }
     for (let index = 0; index < songData.opponentNotes.length; index++) {
         let note = songData.opponentNotes[index];
-        if (!note.spawned && note.time < time + 2000) {
+        if (!note.spawned && note[0] < time + 2000 + settings.noteOffset) {
         spawnNote(note, false);
         note.spawned = true;
         }
@@ -2359,9 +2557,9 @@ if (!inSong) return;
 });
 
 function updateCamera(targetX, targetY, zoom = 1, zoomSpeed = 3, lerpSpeed = 3) {
-    if (camBump) {
-        let beat = (60 / songData.bpm / 1000); // in seconds i think i need to devide by 1000
-        let progression = (time % beat) / beat; // in miliseconds
+    if (events.camBump) {
+        let beat = (60 / songData.bpm / 1000);
+        let progression = (time % beat) / beat;
         zoom += kap.lerp(0.05, 0, progression);
     }
     let pos = kap.getCamPos();
@@ -2384,15 +2582,17 @@ kap.onUpdate("head", (note) => {
     let beat = 60 / songData.bpm;
     let diff = note.time - (inst.time() * 1000);
     if (settings.downscroll) {
-    note.pos.y = 974 - (diff * 0.3 * songData.scrollSpeed);
+    note.pos.y = 974 - (diff * baseSpeed * songData.scrollSpeed);
+        note.pos = kap.vec2(note.pos.x, 974 + (diff * baseSpeed * songData.scrollSpeed));
     }
     if (!settings.downscroll) {
-    note.pos.y = 125 + (diff * 0.3 * songData.scrollSpeed);
+    //note.pos.y = 125 + (diff * baseSpeed * songData.scrollSpeed);
+        note.pos = kap.vec2(note.pos.x, 125 + (diff * baseSpeed * songData.scrollSpeed));
     }
     if (diff < -timing.shit && note.mustHit) {
         let missPath = `miss-${getDirection(note.lane)}`;
-        kap.destroy(note.end);
-        kap.destroy(note.body);
+        if (note.end) kap.destroy(note.end);
+        if (note.body) kap.destroy(note.body);
         kap.destroy(note);
         handleHit("miss");
         // anim player later
@@ -2402,10 +2602,10 @@ kap.onUpdate("head", (note) => {
         kap.destroy(note);
         animateReceptor("oppR", note.lane, "hit");
         if (note.length === 0) {
-        if (note.target === 0) {
+        if (note.ctarget === 0) {
             animate(FNFopponent, songData.opponent, path, beat*1.3);
         }
-        if (note.target === 1) {
+        if (note.ctarget === 1) {
             animate(FNFopponent2, songData.opponent2, path, beat*1.3);
         }
         }
@@ -2418,6 +2618,7 @@ kap.onUpdate("body", (note) => {
 if (!inSong) return;
     let time = inst.time() * 1000;
     let diff = note.time - time;
+    let beat = 60 / songData.bpm;
     let strumline = 125;
     let bodyTime = (note.time + note.length) - time;
     if (settings.downscroll) {
@@ -2425,37 +2626,46 @@ if (!inSong) return;
     }
     if (diff > 0) {
         if (settings.downscroll) {
-            note.pos.y = strumline - (diff * 0.3 * songData.scrollSpeed);
+            note.pos = kap.vec2(note.pos.x, strumline - (diff * baseSpeed * songData.scrollSpeed));
+            //note.pos.y = strumline - (diff * baseSpeed * songData.scrollSpeed);
         } 
         if (!settings.downscroll) {
-            note.pos.y = strumline + (diff * 0.3 * songData.scrollSpeed);
+            //note.pos.y = strumline + (diff * baseSpeed * songData.scrollSpeed);
+            note.pos = kap.vec2(note.pos.x, strumline + (diff * baseSpeed * songData.scrollSpeed));
         }
         return;
     }
     if (!note.mustHit) {
         handleSustain(note);
-        note.pos.y = strumline;
-        note.height = Math.max(0, bodyTime * 0.3 * songData.scrollSpeed);
+        note.pos = kap.vec2(note.pos.x, strumline);
+        note.height = Math.max(0, bodyTime * baseSpeed * songData.scrollSpeed);
         if (bodyTime <= 0) {
             animateReceptor("oppR", note.lane, "idle");
             kap.destroy(note);
         }
     }
     if (note.mustHit) {
-        if (heldKeys.has(note.lane) || bodyTime <= allowedRelease) {
+        if (heldKeys.has(note.lane) || (note.handled && bodyTime <= allowedRelease)) {
             handleSustain(note);
-            note.pos.y = strumline;
-            note.height = Math.max(0, bodyTime * 0.3 * songData.scrollSpeed);
-            updateHp(hold);
+            note.pos = kap.vec2(note.pos.x, strumline);
+            note.height = Math.max(0, bodyTime * baseSpeed * songData.scrollSpeed);
+            updateHp("hold");
         }
-        if (!heldKeys.has(note.lane) && bodyTime > allowedRelease && !note.missed) {
+        if (!heldKeys.has(note.lane) && bodyTime > allowedRelease && !note.missed && diff < -135) {
             kap.destroy(note.end);
             kap.destroy(note);
             note.missed = true;
             handleHit("miss");
+            alert(`this note is a bum
+noteLane: ${note.lane}
+heldKeys: ${Array.from(heldKeys).join(", ")}
+diff: ${diff}
+bodyTime: ${bodyTime}
+time: ${time}
+handled: ${note.handled}`);
                 let missPath = `miss-${getDirection(note.lane)}`;
-                if (note.target === 0) animate(FNFplayer, songData.player, missPath, beat*1.3);
-                if (note.target === 1) animate(FNFplayer2, songData.player2, missPath, beat*1.3);
+                if (note.ctarget === 0) animate(FNFplayer, songData.player, missPath, beat*1.3);
+                if (note.ctarget === 1) animate(FNFplayer2, songData.player2, missPath, beat*1.3);
         }
         if (bodyTime <= 0) {
             if (heldKeys.has(note.lane)) {
@@ -2472,38 +2682,42 @@ function handleSustain(note) {
     if (!note.mustHit) {
     animateReceptor("oppR", note.lane, "hold");
     let path = `hit-${getDirection(note.lane)}`;
-        if (note.target === 0) animate(FNFopponent, songData.opponent, path, note.length/1000);
-        if (note.target === 1) animate(FNFopponent2, songData.opponent2, path, note.length/1000);
+        if (note.ctarget === 0) animate(FNFopponent, songData.opponent, path, note.length/1000);
+        if (note.ctarget === 1) animate(FNFopponent2, songData.opponent2, path, note.length/1000);
     }
     if (note.mustHit) {
         animateReceptor("plaR", note.lane, "hold");
         let path = `hit-${getDirection(note.lane)}`;
-            if (note.target === 0) animate(FNFplayer, songData.player, path, note.length/1000);
-            if (note.target === 1) animate(FNFplayer2, songData.player2, path, note.length/1000);
+            if (note.ctarget === 0) animate(FNFplayer, songData.player, path, note.length/1000);
+            if (note.ctarget === 1) animate(FNFplayer2, songData.player2, path, note.length/1000);
     }
 }
 
 kap.onUpdate("end", (note) => {
     if (!inSong) return;
-    let body = note.parent.body;
+    let body = note.owner.body;
     let time = inst.time() * 1000;
     let strumline = 125;
     if (settings.downscroll) {
         strumline = 974;
     }
     if (settings.downscroll) {
-        note.pos.y = body.pos.y - body.height;
+        //note.pos.y = body.pos.y - body.height;
+        note.pos = kap.vec2(note.pos.x, body.pos.y - body.height);
     }
     if (!settings.downscroll) {
-        note.pos.y = body.pos.y + body.height;
+        //note.pos.y = body.pos.y + body.height;
+        note.pos = kap.vec2(note.pos.x, body.pos.y + body.height);
     }
     if (settings.downscroll && note.pos.y >= strumline) {
-        note.pos.y = strumline;
-        note.height = Math.max(0, note.height - (0.3 * songData.scrollSpeed * kap.dt() * 1000));
+        note.pos = kap.vec2(note.pos.x, strumline);
+        //note.height = Math.max(0, note.height - (baseSpeed * songData.scrollSpeed * kap.dt() * 1000));
+        kap.destroy(note);
     }
     if (!settings.downscroll && note.pos.y <= strumline) {
-        note.pos.y = strumline;
-        note.height = Math.max(0, note.height - (0.3 * songData.scrollSpeed * kap.dt() * 1000));
+        note.pos = kap.vec2(note.pos.x, strumline);
+        //note.height = Math.max(0, note.height - (baseSpeed * songData.scrollSpeed * kap.dt() * 1000));
+        kap.destroy(note);
     }
 });
 
@@ -2532,9 +2746,14 @@ function handleEvent(time) {
             if (event.type === "animation") {
             }
             if (event.type === "hpDrain") {
-                hpDraining = true;
+                if (inFreeplay && !eventsFreeplay) return;
+                events.hpDraining = true;
             }
             if (event.type === "camera") {
+            }
+            if (event.type === "invis") {
+                if (inFreeplay && !eventsFreeplay) return;
+                events.invisNotes = true;
             }
             if (event.type === "BPMChange") {
                 changeBPM(event.bpm);
@@ -2563,9 +2782,10 @@ function spawnSplash(lane) {
         }
         let index = lane * spacing;
         const splash = add([
-        sprite("splashes", { anim: lane }),
+        sprite("splashes", { anim: String(lane) }), // js doesnt like regular 0 apparently
         pos(x + index, y),
         anchor("center"),
+        z(55),
     ]);
     splash.onAnimEnd(() => destroy(splash));
     }
@@ -2573,7 +2793,15 @@ function spawnSplash(lane) {
 
 function spawnRating(rating) {
     alert("Empty function | spawnRating");
-}
+    let asset = getAsset(`assets/fnf/ui/rating/${rating}`);
+    kap.add([
+        kap.sprite(asset),
+        kap.pos(797, 500),
+        kap.z(100),
+        kap.opacity(1),
+        kap.fixed(),
+    ]);
+} // destroy it after like 0.6s
 
 function spawnCombo(combo) {
     alert("Empty function | spawnCombo");
@@ -2593,6 +2821,7 @@ let oppIcon = null;
 
 function renderHealthbar() {
     let y = 0;
+    let distance = 80;
     let offset = 0;
     if (settings.downscroll) {
         y = 1099 - 980;
@@ -2617,6 +2846,8 @@ function renderHealthbar() {
     let bar = getAsset(`assets/fnf/ui/healthbar/healthbar.png`);
     let pi = getAsset(charData[songData.player].icons.neutral);
     let oi = getAsset(charData[songData.opponent].icons.neutral);
+    let scaleO = charData[songData.opponent]["icon-scale"];
+    let scaleP = charData[songData.player]["icon-scale"];
     let pColor = charData[songData.player].color;
     let oColor = charData[songData.opponent].color;
      hpbar = kap.add([
@@ -2642,23 +2873,27 @@ function renderHealthbar() {
         ]);
     plaIcon = hpbar.add([
         kap.sprite(pi),
-        kap.pos(0,offset),
+        kap.pos(distance,offset),
         kap.anchor("center"),
         kap.z(71),
+        kap.scale(scaleP),
         ]);
     oppIcon = hpbar.add([
         kap.sprite(oi),
-        kap.pos(0,offset),
+        kap.pos(-distance,offset),
         kap.anchor("center"),
         kap.z(71),
-        kap.flipX(true),
+        kap.scale(scaleO),
         ]);
+    oppIcon.flipX = true;
 }
 
 function updateHealthbar(time) {
+    if (hp < 0) hp = 0; 
     const percent = hp / maxHp;
     let center = 458 - (percent * 916);
-    let distance = 30;
+    let distance = 80;
+    oppBar.width = 458 + center;
     plaIcon.pos.x = center + distance;
     oppIcon.pos.x = center - distance;
     if (percent <= 0.25) {
@@ -2679,13 +2914,17 @@ function updateHealthbar(time) {
     }
     // if condition
     // use sprite special
+    let scaleO = charData[songData.opponent]["icon-scale"];
+    let scaleP = charData[songData.player]["icon-scale"];
     let beat = 60 / songData.bpm;
-    let progression = (time % beat) / beat;
-    let scale = kap.lerp(1, 1.2, progression);
-    plaIcon.scale = kap.vec2(scale);
-    oppIcon.scale = kap.vec2(scale);
+    let progression = ((time/1000) % beat) / beat;
+    let scale1 = kap.lerp(scaleP + 0.2, scaleP, progression);
+    let scale2 = kap.lerp(scaleO + 0.2, scaleO, progression);
+    plaIcon.scale = kap.vec2(scale1);
+    oppIcon.scale = kap.vec2(scale2);
 }
 
 setTimeout(() => {
     loadDialogue("test");
 }, 10000);
+
