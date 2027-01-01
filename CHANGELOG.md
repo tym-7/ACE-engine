@@ -1,3 +1,24 @@
+# 2026-12-31 [v0.0.0-build8]
+Happy New Years!
+- Added rating popup
+- Added combo popup
+- Added timer visual
+- Added botplay
+- Added miss sfx
+- Added italics to colors list
+- Added ghost tapping logic ( aka penalty for hitting when there are no notes; it's named rather poorly if ghost tapping is the lack of that)
+- Added pausing
+- Added audio seeking (being able to skip forward or backward during songs)
+- Added support for alt animations
+- Added the logic for camera events and animation events
+- Changed hp gain from sicks on regular timings from 5 to 4
+- Changed receptor behaviour on midscroll
+- Fixed downscroll visuals
+- Other minor bug fixes
+- Note timings now recorded for future things
+- Exported a few functions and variables to move them to events.js instead, to allow easier modding
+- Upgraded kaplay version from alpha 27.1 to 28
+
 # 2026-12-18 [v0.0.0-build7]
 - Added setting to block/allow special song events in freeplay
 - Added FPS counter logic + visuals
